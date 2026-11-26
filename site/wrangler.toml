@@ -1,0 +1,13 @@
+name = "lights-algoluna"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+workers_dev = false
+routes = [{ pattern = "lights.algoluna.com", custom_domain = true }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "lights-algoluna"
+database_id = "ae089b84-0e49-447a-ab50-6407db8a3e43"
+
+[observability]
+enabled = true

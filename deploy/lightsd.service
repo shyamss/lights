@@ -1,0 +1,19 @@
+[Unit]
+Description=lightsd LED control plane
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+User=shyam
+Group=shyam
+SupplementaryGroups=dialout audio
+WorkingDirectory=/home/shyam/lights
+Environment=PYTHONPATH=/home/shyam/lights
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m lightsd.server --config /home/shyam/lights/lightsd.json
+Restart=always
+RestartSec=2
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Arduino / ESP32 build output
+serial_receiver/build/
+ws2811_test/build/
+
+# Site (Cloudflare Worker)
+site/node_modules/
+site/.wrangler/
+
+# Local tooling / scratch
+.playwright-mcp/
+*.log

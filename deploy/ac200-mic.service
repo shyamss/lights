@@ -1,0 +1,12 @@
+[Unit]
+Description=Enable Orange Pi 3 LTS onboard microphone (AC200 ADC reset workaround)
+After=sound.target alsa-restore.service
+Before=lightsd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ac200-mic.sh
+
+[Install]
+WantedBy=multi-user.target

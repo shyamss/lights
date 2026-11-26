@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>lightsd preview</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #0b0c0f; color: #d8dbe2; }
+  header { padding: 16px 20px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+  #active { color: #fff; font-weight: 600; }
+  .muted { color: #7d8391; }
+  #strip { display: block; width: calc(100% - 40px); height: 56px; margin: 8px 20px; image-rendering: pixelated;
+           border-radius: 6px; background: #000; }
+  #history { display: block; width: calc(100% - 40px); height: 220px; margin: 8px 20px; image-rendering: pixelated;
+             border-radius: 6px; background: #000; }
+  pre { margin: 12px 20px; padding: 12px; background: #13151a; border-radius: 6px; overflow: auto; font-size: 12px; }
+  .bad { color: #ff7b72; }
+</style>
+</head>
+<body>
+<header>
+  <h1>lightsd</h1>
+  <span>active: <span id="active">–</span></span>
+  <span class="muted" id="meta"></span>
+  <span class="muted" id="conn">connecting…</span>
+</header>
+<canvas id="strip" width="100" height="1"></canvas>
+<canvas id="history" width="100" height="220"></canvas>
+<pre id="status"></pre>
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const strip = document.getElementById("strip").getContext("2d");
+const histCanvas = document.getElementById("history");
+const hist = histCanvas.getContext("2d");
+const $ = id => document.getElementById(id);
+if (!token) $("conn").textContent = "add ?token=… to the URL";
+
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/preview?token=${encodeURIComponent(token)}`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { $("conn").textContent = "live"; $("conn").classList.remove("bad"); };
+  ws.onclose = () => { $("conn").textContent = "disconnected – retrying"; $("conn").classList.add("bad"); setTimeout(connect, 2000); };
+  ws.onmessage = ev => {
+    const rgb = new Uint8Array(ev.data), n = rgb.length / 3;
+    if (strip.canvas.width !== n) { strip.canvas.width = n; histCanvas.width = n; }
+    const img = strip.createImageData(n, 1);
+    for (let i = 0; i < n; i++) {
+      // LEDs are additive light: lift the preview a little so dim pixels stay visible
+      for (let c = 0; c < 3; c++) img.data[i * 4 + c] = Math.min(255, rgb[i * 3 + c] * 1.15);
+      img.data[i * 4 + 3] = 255;
+    }
+    strip.putImageData(img, 0, 0);
+    hist.drawImage(histCanvas, 0, 1);       // scroll the time history down by one row
+    hist.putImageData(img, 0, 0);
+  };
+}
+async function poll() {
+  try {
+    const r = await fetch("/api/status", { headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) {
+      const s = await r.json();
+      $("active").textContent = s.active || "(none – ESP32 fallback)";
+      $("meta").textContent = `${s.fps} fps · render ${s.render_ms_avg} ms · audio ${s.audio.source}${s.audio.bpm ? " " + s.audio.bpm + " bpm" : ""}`;
+      $("status").textContent = JSON.stringify(s, null, 2);
+    }
+  } catch (e) {}
+  setTimeout(poll, 1000);
+}
+if (token) { connect(); poll(); }
+</script>
+</body>
+</html>

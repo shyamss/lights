@@ -1,0 +1,6 @@
+#!/bin/sh
+# Wrapper for the lights CLI: uses the project venv on the PC, system python3 elsewhere (the Pi).
+DIR="$(cd "$(dirname "$0")" && pwd)"
+PY="$DIR/.venv/bin/python"
+[ -x "$PY" ] || PY=python3
+PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$PY" -m lightsd.cli "$@"
