@@ -22,7 +22,7 @@
 #define PIN_A 16
 #define PIN_B 17
 #define COLOR_ORDER RGB   // set from ws2811_test results
-#define BRIGHTNESS 80     // <= 80/255, don't raise without asking
+#define BRIGHTNESS 255    // full; the 5 A power limit in setup() still caps total current
 #define BAUD 921600
 #define IDLE_TIMEOUT_MS 1000
 

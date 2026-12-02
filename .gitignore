@@ -15,3 +15,6 @@ site/.wrangler/
 # Local tooling / scratch
 .playwright-mcp/
 *.log
+
+# Spike render outputs (large audio/video)
+spikes/*/out/
