@@ -16,7 +16,8 @@ import multiprocessing as mp
 import time
 import traceback
 
-ALLOWED_IMPORTS = {"math", "random", "colorsys", "numpy"}
+from .validate import permitted_import, static_check
+
 SAFE_BUILTINS = [
     "abs", "all", "any", "bool", "dict", "divmod", "enumerate", "filter", "float", "frozenset",
     "int", "isinstance", "len", "list", "map", "max", "min", "next", "pow", "print", "range",
@@ -37,7 +38,12 @@ class AnimationTimeout(AnimationError):
 
 
 def _restricted_import(name, globals=None, locals=None, fromlist=(), level=0):
-    if level or name.split(".")[0] not in ALLOWED_IMPORTS:
+    # ndarray reductions import their implementation from C using the caller's
+    # __import__. Allow those exact helpers; source-level dotted/private imports
+    # remain rejected by static_check before the animation executes.
+    if not level and name in {'numpy._core._methods', 'numpy.core._methods'}:
+        return builtins.__import__(name, globals, locals, fromlist, level)
+    if level or not permitted_import(name, fromlist):
         raise ImportError(f"import of {name!r} is not allowed in animations")
     return builtins.__import__(name, globals, locals, fromlist, level)
 
@@ -53,7 +59,7 @@ def _short_tb(exc: BaseException, filename: str, lines: list) -> str:
     return f"{type(exc).__name__}: {exc}{where}"
 
 
-def _worker_main(conn, n: int):  # runs in the child process
+def _worker_main(conn, n: int, branches=None):  # runs in the child process
     import os
     for var in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
         os.environ[var] = "1"  # BLAS thread pools reserve lots of virtual memory
@@ -67,7 +73,7 @@ def _worker_main(conn, n: int):  # runs in the child process
     from .protocol import to_rgb_bytes
     from .sdk import SDK, AudioFeatures
 
-    sdk = SDK(n)
+    sdk = SDK(n,branches)
     render = None
     nargs = 5
     filename = "<animation>"
@@ -121,12 +127,12 @@ class Sandbox:
 
     _ctx = mp.get_context("spawn")  # never fork: the engine has threads
 
-    def __init__(self, n: int):
+    def __init__(self, n: int, branches=None):
         self.n = n
         self.meta: dict = {}
         self.params: dict = {}
         self._conn, child = self._ctx.Pipe()
-        self._proc = self._ctx.Process(target=_worker_main, args=(child, n), daemon=True)
+        self._proc = self._ctx.Process(target=_worker_main, args=(child, n, branches), daemon=True)
         self._proc.start()
         child.close()
 
@@ -144,6 +150,9 @@ class Sandbox:
             raise AnimationError("worker process died (memory limit or crash)") from None
 
     def load(self, code: str, name: str, timeout: float = 10.0):
+        report = static_check(code)
+        if not report.ok:
+            raise AnimationError('; '.join(report.errors))
         reply = self._call(("load", code, name), timeout)
         if reply[0] == "error":
             raise AnimationError(reply[1])

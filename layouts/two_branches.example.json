@@ -1,0 +1,6 @@
+{
+  "branches": [
+    {"name": "left", "count": 100, "pin": 16},
+    {"name": "right", "count": 100, "pin": 17, "reverse": true}
+  ]
+}

@@ -2,6 +2,8 @@
 // Plain server-rendered HTML, no client-side JavaScript. Storage: Cloudflare D1 (binding DB).
 import { checkPrompt, checkName, MAX_LEN, NAME_MAX } from "./validate.js";
 import CSS from "./style.css.js";
+import { playlistRoute, playlistData, playlistSummary } from './playlist.js';
+import { readForm, RequestBodyError } from './body.js';
 
 // cache-busting version for the stylesheet: changes whenever the CSS does
 const CSS_VERSION = [...CSS].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
@@ -20,17 +22,22 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
-      if (url.pathname === "/" && request.method === "GET") return page(env, { sent: url.searchParams.has("sent") });
-      if (url.pathname === "/request" && request.method === "POST") return submit(request, env);
+      if (url.pathname.startsWith('/playlist') || url.pathname === '/api/playlist' || url.pathname === '/api/tree/sync') {
+        const response = await playlistRoute(request, env);
+        if (response) return response;
+      }
+      if (url.pathname === "/" && request.method === "GET") return await page(env, { sent: url.searchParams.has("sent") });
+      if (url.pathname === "/request" && request.method === "POST") return await submit(request, env);
       if (url.pathname === "/style.css") return new Response(CSS, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=31536000, immutable" } });
       if (url.pathname === "/api/designs" && request.method === "GET") return json(await designs(env, true));
       if (url.pathname === "/api/active" && request.method === "GET") return json({ active: await active(env) });
       const media = url.pathname.match(/^\/media\/([a-z0-9_]{1,40})\.(mp4|png)$/);
-      if (media && request.method === "GET") return serveMedia(env, media[1], media[2], request.headers.get("range"));
+      if (media && request.method === "GET") return await serveMedia(env, media[1], media[2], request.headers.get("range"));
       if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
       if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /\n", { headers: { "content-type": "text/plain" } });
       return html(layout("Not found", `<main><h1>Not found</h1><p><a href="/">Back to The Lights</a></p></main>`), 404);
     } catch (e) {
+      if (e instanceof RequestBodyError) return html(layout('Invalid request', `<main><h1>Invalid request</h1><p>${esc(e.message)}</p></main>`), e.status);
       console.error(e);
       return html(layout("Something went wrong", `<main><h1>Something went wrong</h1><p>Please try again in a minute. <a href="/">Back</a></p></main>`), 500);
     }
@@ -73,7 +80,7 @@ async function mediaVersions(env) {
   return Object.fromEntries(results.map((r) => [r.name, encodeURIComponent(r.updated_at)]));
 }
 
-// Silent looping clip of the simulated string; a still for reduced-motion users or old browsers.
+// User-started previews allow music playback without autoplay or unexpected sound.
 function strip(d, v, { featured }) {
   const label = `Simulated view of the light string playing ${title(d.name)}`;
   if (!v) {
@@ -81,8 +88,7 @@ function strip(d, v, { featured }) {
   }
   const poster = `/media/${esc(d.name)}.png?v=${v}`, clip = `/media/${esc(d.name)}.mp4?v=${v}`;
   return `<div class="strip${featured ? "" : " small"}">
-      <video class="motion" autoplay muted loop playsinline preload="${featured ? "auto" : "metadata"}" poster="${poster}" aria-label="${esc(label)}"><source src="${clip}" type="video/mp4"></video>
-      <img class="still" src="${poster}" alt="${esc(label)}" loading="lazy">
+      <video controls loop playsinline preload="metadata" poster="${poster}" aria-label="${esc(label)}"><source src="${clip}" type="video/mp4"><a href="${clip}">Play the preview</a></video>
     </div>`;
 }
 
@@ -103,7 +109,7 @@ async function submit(request, env) {
   const type = request.headers.get("content-type") || "";
   if (!type.startsWith("application/x-www-form-urlencoded")) return page(env, { error: "Please use the form on this page." }, 400);
   if (Number(request.headers.get("content-length") || 0) > 4096) return page(env, { error: "That request is too long." }, 413);
-  const form = await request.formData();
+  const form = await readForm(request, 4096);
   if ((form.get("website") || "") !== "") return redirect("/?sent=1#request");        // bot honeypot: pretend success
   const draftName = String(form.get("name") || "").slice(0, NAME_MAX);
   const check = checkPrompt(form.get("prompt"));
@@ -119,13 +125,20 @@ async function submit(request, env) {
   const waiting = await env.DB.prepare("SELECT COUNT(*) AS n FROM requests WHERE status = 'queued'").first();
   if (waiting.n >= QUEUE_MAX) return page(env, { error: "The request list is full right now. Please try again later.", draft: check.text, draftName }, 503);
 
-  await env.DB.prepare("INSERT INTO requests (prompt, client, name) VALUES (?, ?, ?)").bind(check.text, client, who.name).run();
+  // Recheck limits in the insertion statement: concurrent requests can all pass
+  // the earlier counts before any one of them has inserted its row.
+  const inserted = await env.DB.prepare(`INSERT INTO requests (prompt, client, name)
+    SELECT ?, ?, ? WHERE
+      (SELECT COUNT(*) FROM requests WHERE client = ? AND created_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 hour')) < ?
+      AND (SELECT COUNT(*) FROM requests WHERE status = 'queued') < ?`)
+    .bind(check.text, client, who.name, client, PER_HOUR, QUEUE_MAX).run();
+  if (!inserted.meta?.changes) return page(env, {error:'The request limit was reached while saving. Please try again later.', draft:check.text, draftName}, 429);
   return redirect("/?sent=1#request");
 }
 
 // ---------------------------------------------------------------------------------- page
 async function page(env, { sent = false, error = null, errorField = "prompt", draft = "", draftName = "" } = {}, status = 200) {
-  const [list, current, queue, versions] = await Promise.all([
+  const [list, current, queue, versions, playlist] = await Promise.all([
     env.DB.prepare(`SELECT d.name, d.prompt, d.description, d.preview, d.code, d.created_at, r.name AS requester
                     FROM designs d LEFT JOIN requests r ON r.id = d.request_id ORDER BY d.created_at DESC`).all().then((r) => r.results),
     active(env),
@@ -133,6 +146,7 @@ async function page(env, { sent = false, error = null, errorField = "prompt", dr
     env.DB.prepare(`SELECT prompt, name, created_at, status FROM requests
                     WHERE status IN ('queued', 'in_progress') ORDER BY id`).all().then((r) => r.results),
     mediaVersions(env),
+    playlistData(env),
   ]);
   const waiting = queue.length;
   const featured = list.find((d) => d.name === current);
@@ -142,7 +156,7 @@ async function page(env, { sent = false, error = null, errorField = "prompt", dr
         <h2 id="now-title">Now showing</h2>
         <div class="card">
           ${strip(featured, versions[featured.name], { featured: true })}
-          <p class="soon"><span class="badge">Coming soon</span> A live video of the real lights. For now, this is a simulation.</p>
+          <p class="soon">Press play to watch. Composed displays include music; use the player to adjust the sound. This is a simulation of the lights.</p>
           <div>
             <h3>${esc(title(featured.name))}</h3>
             <p class="prompt">“${esc(featured.prompt)}”</p>
@@ -150,7 +164,7 @@ async function page(env, { sent = false, error = null, errorField = "prompt", dr
           </div>
         </div>
       </section>`
-    : `<section class="now" aria-labelledby="now-title"><h2 id="now-title">Now showing</h2><p>The lights are resting.</p></section>`;
+    : `<section class="now" aria-labelledby="now-title"><h2 id="now-title">Now showing</h2><p>${current ? esc(title(current)) : 'The lights are resting.'}</p></section>`;
 
   const notice = sent
     ? `<p class="notice ok" role="status">Thanks! Your request is in the list.</p>`
@@ -202,7 +216,7 @@ async function page(env, { sent = false, error = null, errorField = "prompt", dr
   const body = `<header><h1>The Lights</h1>
       <p class="lede">A strip of 100 colour lights, animated by short programs that AI writes from a plain description.
          Ask for an idea below, and see what's playing and everything made so far.</p></header>
-    <main>${now}${form}${pending}${past}</main>
+    <main>${now}${playlistSummary(playlist)}${form}${pending}${past}</main>
     <footer><p>Made at <a href="https://www.algoluna.com/">AlgoLuna</a>.</p></footer>`;
   return html(layout("The Lights", body), status);
 }

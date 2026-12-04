@@ -16,6 +16,27 @@ from .audio import NUM_BANDS, AudioFeatures, SyntheticAudio
 __all__ = ["SDK", "AudioFeatures", "SyntheticAudio", "NUM_BANDS"]
 
 
+class BranchView:
+    """A local coordinate system and scratch state within the shared frame."""
+    def __init__(self,branch):
+        self.name=branch.name
+        self.n=branch.count
+        self.offset=branch.offset
+        self.slice=branch.slice
+        self.indices=np.arange(branch.offset,branch.offset+branch.count)
+        self.u=np.linspace(0,1,branch.count)
+        self.state={}
+
+    def view(self,frame):
+        return frame[self.slice]
+
+    def paint(self,frame,pixels):
+        pixels=np.asarray(pixels)
+        if pixels.shape not in ((3,),(self.n,3)):
+            raise ValueError(f'branch {self.name} needs a color or ({self.n}, 3) pixels')
+        frame[self.slice]=pixels
+
+
 class SDK:
     # color
     hsv = staticmethod(color.hsv)
@@ -51,8 +72,17 @@ class SDK:
     math = math
     np = np
 
-    def __init__(self, n: int):
+    def __init__(self, n: int, branches=None):
+        from ..layout import Layout
+        layout=Layout(n,branches)
         self.n = n
+        self.branches={b.name:BranchView(b) for b in layout.branches}
         self.frame = 0
         self.audio = AudioFeatures()
         self.state = {}  # scratch space that persists between frames
+
+    def branch(self,name):
+        return self.branches[name]
+
+    def canvas(self):
+        return np.zeros((self.n,3),dtype=float)

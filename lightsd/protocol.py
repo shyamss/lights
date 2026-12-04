@@ -3,6 +3,11 @@
 Frame packet (host -> ESP32):
     AA 55 C3 3C | 3*N bytes RGB | checksum = sum(RGB) & 0xFF
 
+N is the total across named branches. The host applies each branch's direction;
+firmware routes contiguous branch ranges to their configured pins. The wire
+format is unchanged. New firmware reports pixels and a wiring fingerprint in
+ready/stats messages so mismatched multi-output profiles can be rejected.
+
 Control packet (host -> ESP32):
     AA 55 C3 3D | type (1) | len (1) | payload (len) | checksum = sum(type, len, payload) & 0xFF
 

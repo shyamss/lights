@@ -14,7 +14,7 @@ tar -C "$ROOT" --exclude='__pycache__' -czf - lightsd animations docs lights dep
 echo "==> apt dependencies + service"
 $SSH "root@$HOST" 'set -e
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-numpy python3-serial python3-aubio \
-    python3-pyaudio python3-fastapi python3-uvicorn python3-websockets alsa-utils mpg123 i2c-tools \
+    python3-pyaudio python3-fastapi python3-uvicorn python3-websockets alsa-utils mpg123 i2c-tools libspeexdsp1 \
     python3-scipy python3-mido cython3 python3-dev python3-setuptools python3-wheel python3-pip build-essential git >/dev/null
   usermod -aG audio,dialout shyam
   install -m 644 /home/shyam/lights/deploy/lightsd.service /etc/systemd/system/lightsd.service

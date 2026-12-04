@@ -11,7 +11,7 @@ NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
 def check_name(name: str) -> str:
-    if not NAME_RE.match(name or ""):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ValueError("animation name must be 1-40 chars: lowercase letters, digits, underscore; "
                          "starting with a letter")
     return name

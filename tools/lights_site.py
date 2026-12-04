@@ -150,11 +150,25 @@ def _preview(path):
 
 
 def _media(path):
-    """8 s looping MP4 of the simulated string + a still PNG, both base64."""
+    """8 s preview with the composed soundtrack when available, plus a poster."""
     with tempfile.TemporaryDirectory() as d:
         mp4, png = Path(d) / "c.mp4", Path(d) / "c.png"
-        subprocess.run([str(ROOT / "lights"), "sim", str(path), "--seconds", "8", "--video", str(mp4), "--poster", str(png)],
-                       check=True, capture_output=True, cwd=ROOT)
+        scored = ROOT / "music" / "out" / f"{path.stem}_preview.mp4"
+        if scored.is_file():
+            duration = float(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(scored)], text=True))
+            start = min(8, max(0, duration - 8))
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", str(start),
+                            "-i", str(scored), "-t", "8", "-map", "0:v:0", "-map", "0:a:0",
+                            "-c:v", "libx264", "-crf", "25", "-preset", "fast",
+                            "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(mp4)],
+                           check=True, capture_output=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(mp4),
+                            "-frames:v", "1", str(png)], check=True, capture_output=True)
+        else:
+            subprocess.run([str(ROOT / "lights"), "sim", str(path), "--seconds", "8", "--video", str(mp4), "--poster", str(png)],
+                           check=True, capture_output=True, cwd=ROOT)
         clip, still = mp4.read_bytes(), png.read_bytes()
     if len(clip) > 1_200_000:
         print(f"clip too large ({len(clip)} bytes), skipped")

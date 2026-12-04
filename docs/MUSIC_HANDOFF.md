@@ -1,8 +1,29 @@
 # Handoff: audio / music extension for the lights
 
-Status as of 2026-12-01: **brainstorming / design stage, one throwaway spike built.** No product
-code changed yet. Next step is to settle the open overlay decision (below), write the design doc
-(`docs/superpowers/specs/YYYY-MM-DD-music-design.md`), get it approved, then plan.
+Status as of 2026-12-02: **first product implementation built**, following the owner's
+instruction to proceed beyond the demo. The owner liked the spike but requested more sedate
+music. `quiet_hours` replaces dramatic tempo changes and percussion with four gentle movements.
+See `docs/MUSIC_PLAYER.md` for the bundle format, runtime architecture, commands, tests, and
+remaining room-calibration checks; `docs/MUSIC_SPIKE.md` records the original offline experiment.
+The original design notes below are historical context, not the current implementation status.
+
+Latest artistic direction: the owner approved the Christmas cello quartet music
+but rejected its four fixed note/color lamps as unimaginative. Music and lights
+must support independent scores in thematic harmony, including anticipation,
+syncopation, cross-rhythm, delayed responses, visual storytelling, and silence.
+Do not default back to MIDI-note visualization. `christmas_reverie` re-scores the
+lights while preserving all approved quartet WAV bytes; `tools/music_rescore.py`
+generalizes this workflow. The owner selected 75% volume and the R30 PLUS USB
+speaker. See `docs/MUSIC_PLAYER.md` and the SDK's independent-visual-score guidance.
+
+Latest rhythmic clarification: loose coordination is welcome only with regular,
+unmistakable actual beat synchronization. Do not sustain syncopation or free
+phrasing so long that the music/light connection disappears. Build clear
+motif-specific beats and downbeat/phrase returns throughout; a common clock or
+BPM alone does not satisfy this. Preserve independent storytelling and approved
+music while making the rhythmic coordination perceptible.
+The current Snow Bells performance revision is `snow_bells_beat_sync`; the original
+`snow_bells_icicle_suns` bundle remains as an unchanged audio source/history.
 
 ## Intent
 
@@ -24,9 +45,9 @@ experience. Final playback is through the Orange Pi's audio jack; testing happen
    (audio + MIDI + light score, played exactly as written), with generative / reactively arranged
    overlays on top that respond to stimuli.
 
-## Open decision: how the Pi produces overlay sound
+## Overlay sound: pre-rendered samples selected for the spike
 
-Proposed to the owner, **not yet picked**:
+The owner picked **A for the reactive-overlay spike**. Production architecture still needs review:
 
 - **A. Pre-rendered note samples (recommended).** The dev PC renders each overlay instrument's
   notes (in the backdrop's keys) as one-shot WAVs through the same synth + FX chain. lightsd mixes
@@ -76,7 +97,7 @@ Recommendation: **A now, C later.**
   no sound cards. Listening so far has been via downloaded files. Live testing here needs a
   speaker/USB/HDMI/Bluetooth device set up.
 
-## The spike (`spikes/music/score.py`, throwaway, uncommitted)
+## Original spike (`spikes/music/score.py`, experimental, committed)
 
 One event list drives everything: notes → hand-written MIDI → fluidsynth render → numpy FX
 (tanh saturation, block-wise time-varying low-pass, synthetic convolution hall reverb, all
@@ -104,8 +125,9 @@ with the audio, plus a timeline PNG and decision log.
 
 ## Suggested next steps
 
-1. Get the owner's pick on A/B/C and confirm the timing / feedback proposals; ask which sensors.
-2. Get feedback on the spike's sound and light mapping.
+1. Review the reactive demo (`spikes/music/out/reactive/reactive.mp4`): sampled overlay sound,
+   immediate acknowledgement, quantized musical response, burst limiting, and movement transitions.
+2. Confirm timing / feedback proposals and which sensors; get feedback on music and light mapping.
 3. Write and approve the design doc. Likely pieces: a score format (backdrop notes + light score +
    section/beat grid + key map), a dev-PC renderer (backdrop audio, overlay sample bank), a
    lightsd backdrop player owning the single audio output and clock, an overlay engine

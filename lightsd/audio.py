@@ -198,6 +198,9 @@ class LiveAudio(NullAudio):
     def stop(self):
         self._running = False
 
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2)
+
     def _open_stream(self):
         import pyaudio  # imported lazily: optional dependency
         pa = pyaudio.PyAudio()
@@ -358,6 +361,8 @@ class FileAudio(LiveAudio):
         proc = self._proc
         if proc and proc.poll() is None:
             proc.kill()
+        if self._thread and self._thread is not threading.current_thread():
+            self._thread.join(timeout=2)
 
     def _open_output(self):
         try:
@@ -449,6 +454,22 @@ def make_audio(cfg_audio: dict):
 def source_from_spec(cfg, spec: dict):
     """Runtime audio switching: {"source": "mic" | "file" | "synthetic" | "none", ...}."""
     src = spec.get("source")
+    if src == "music":
+        from .library import check_name
+        from .music.source import MusicSource
+        name = check_name(spec.get("name", ""))
+        source = MusicSource(cfg.music_dir / name, volume=spec.get('volume', 0.25),
+                           loop=spec.get('loop', True), play=spec.get('play', True),
+                           mic=spec.get('mic', False), output=cfg.audio.get('output'),
+                           device=cfg.audio.get('device'), latency_ms=spec.get('latency_ms', 0),
+                           echo_delay_ms=spec.get('echo_delay_ms', 10),
+                           gate=cfg.audio.get('gate') or 0.015)
+        if source.bundle.lights.shape[1] != cfg.num_leds:
+            raise ValueError('music bundle pixel count does not match controller')
+        if ('branches' in source.bundle.manifest
+                and source.bundle.manifest['branches'] != cfg.layout.logical_spec()):
+            raise ValueError('music bundle branch layout does not match controller')
+        return source
     if src == "mic":
         return make_audio({**cfg.audio, "enabled": True, "synthetic": False})
     if src == "synthetic":

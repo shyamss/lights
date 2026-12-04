@@ -1,0 +1,8 @@
+{
+  "branches": [
+    {"name": "north", "count": 50, "pin": 16},
+    {"name": "east", "count": 50, "pin": 17},
+    {"name": "south", "count": 50, "pin": 18, "reverse": true},
+    {"name": "west", "count": 50, "pin": 19, "reverse": true}
+  ]
+}

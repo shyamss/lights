@@ -17,6 +17,9 @@
              border-radius: 6px; background: #000; }
   pre { margin: 12px 20px; padding: 12px; background: #13151a; border-radius: 6px; overflow: auto; font-size: 12px; }
   .bad { color: #ff7b72; }
+  #branch-views { margin: 14px 20px; display: grid; gap: 12px; }
+  .branch-label { display: block; margin-bottom: 4px; color: #b6bdce; }
+  .branch-strip { display: block; width: 100%; height: 40px; image-rendering: pixelated; background: #000; border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -27,6 +30,7 @@
   <span class="muted" id="conn">connecting…</span>
 </header>
 <canvas id="strip" width="100" height="1"></canvas>
+<div id="branch-views" aria-label="Independent light branches"></div>
 <canvas id="history" width="100" height="220"></canvas>
 <pre id="status"></pre>
 <script>
@@ -35,7 +39,31 @@ const strip = document.getElementById("strip").getContext("2d");
 const histCanvas = document.getElementById("history");
 const hist = histCanvas.getContext("2d");
 const $ = id => document.getElementById(id);
+let branchKey = '', branchRows = [];
 if (!token) $("conn").textContent = "add ?token=… to the URL";
+
+function showBranches(layout) {
+  const branches = layout?.branches || [];
+  const key = JSON.stringify(branches);
+  if (key === branchKey) return;
+  branchKey = key;
+  branchRows = [];
+  $("branch-views").replaceChildren();
+  if (branches.length < 2) return;
+  let offset = 0;
+  for (const branch of branches) {
+    const row = document.createElement('div');
+    const label = document.createElement('span');
+    label.className = 'branch-label';
+    label.textContent = `${branch.name} · ${branch.count} pixels`;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'branch-strip'; canvas.width = branch.count; canvas.height = 1;
+    canvas.setAttribute('aria-label', branch.name);
+    row.append(label, canvas); $("branch-views").append(row);
+    branchRows.push({offset, count: branch.count, context: canvas.getContext('2d')});
+    offset += branch.count;
+  }
+}
 
 function connect() {
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/preview?token=${encodeURIComponent(token)}`);
@@ -54,6 +82,14 @@ function connect() {
     strip.putImageData(img, 0, 0);
     hist.drawImage(histCanvas, 0, 1);       // scroll the time history down by one row
     hist.putImageData(img, 0, 0);
+    for (const branch of branchRows) {
+      const pixels = branch.context.createImageData(branch.count, 1);
+      for (let j = 0; j < branch.count; j++) {
+        for (let c = 0; c < 3; c++) pixels.data[j * 4 + c] = Math.min(255, rgb[(branch.offset + j) * 3 + c] * 1.15);
+        pixels.data[j * 4 + 3] = 255;
+      }
+      branch.context.putImageData(pixels, 0, 0);
+    }
   };
 }
 async function poll() {
@@ -61,6 +97,7 @@ async function poll() {
     const r = await fetch("/api/status", { headers: { Authorization: `Bearer ${token}` } });
     if (r.ok) {
       const s = await r.json();
+      showBranches(s.layout);
       $("active").textContent = s.active || "(none – ESP32 fallback)";
       $("meta").textContent = `${s.fps} fps · render ${s.render_ms_avg} ms · audio ${s.audio.source}${s.audio.bpm ? " " + s.audio.bpm + " bpm" : ""}`;
       $("status").textContent = JSON.stringify(s, null, 2);

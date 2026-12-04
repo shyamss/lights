@@ -4,10 +4,17 @@ How to write an animation for the lights. This file is the single source of trut
 humans and LLMs: give it verbatim as the system prompt when generating animations from a prompt.
 
 ## The rig
+
+- The current default is one logical branch named `main`. Configurable layouts
+  can expose up to eight named branches; `n` is their total pixel count. Query
+  `lights layout` for the active layout. See `docs/BRANCH_LAYOUTS.md` for setup,
+  branch-aware music rendering and firmware profiles.
 - One strip of **100 RGB pixels** (two 50-pixel WS2811 strings chained). Index 0 is the start
   of the strip, 99 the far end. Frames run at **60 fps**.
-- Output values are 0–255 per channel. The firmware caps global brightness (80/255) and total
-  current, so always design at full range; don't pre-dim for safety.
+- Output values are 0–255 per channel. Design at full range and leave configured
+  firmware brightness/current limits unchanged. The checked-in receiver currently
+  uses brightness 255/255 and a 5 A power limit; installed firmware may differ.
+  Do not assume the historical 80/255 brightness cap is still active.
 - LEDs are additive light: (0, 0, 0) is off, not "black paint". Dark backgrounds with bright
   accents read best. Very low values (< ~8) look stepped; use `sdk.gamma` for smooth fades.
 
@@ -39,13 +46,23 @@ def render(t, dt, n, sdk, params):    # called every frame
 - Keep state in `sdk.state` (a dict that persists between frames), not in module globals.
 
 ## Rules (enforced by the validator; violations are rejected)
-- Imports allowed: `math`, `random`, `colorsys`, `numpy` only. Prefer the `sdk` helpers.
+- Imports allowed: the root modules `math`, `random`, `colorsys`, `numpy` only.
+  Safe explicit exports such as `from math import sin` are accepted; dotted module
+  imports, wildcard imports and aliased imports of forbidden exports are rejected.
+  Prefer the `sdk` helpers.
 - Not allowed: file/network access, `open`, `eval`/`exec`/`compile`, `getattr`/`setattr`,
   `globals`/`vars`, any attribute starting with `_`, async code.
 - `render` must return exactly `n` pixels with finite values; out-of-range values are clamped.
+- Numeric `PARAMS` defaults and runtime updates must be finite. Invalid parameter
+  updates are rejected together, without partially changing the active settings.
 - Performance budget: **average under 10 ms per frame** on the controller (a 4-core ARM board,
   about 7x slower than a desktop: a desktop `lights sim` average of 1 ms is ~7 ms on the Pi). Simple per-pixel Python loops over 100 pixels are fine.
   Avoid nested loops over all pixel pairs; use numpy for heavy math.
+
+The worker is a separate process under the daemon's OS user with a memory limit
+and restricted Python interfaces. It is not an OS filesystem/network jail for
+hostile Python. Visitor briefs remain untrusted descriptions; validate generated
+code rather than executing code supplied in a visitor request.
 - Must not raise. Exceptions or frames slower than 250 ms count as strikes; after 3 strikes the
   animation is marked broken and the previous animation is restored.
 
@@ -81,6 +98,31 @@ def render(t, dt, n, sdk, params):    # called every frame
 
 ### Frame info
 `sdk.n` (pixel count), `sdk.frame` (frame counter), `sdk.state` (persistent dict).
+
+### Independent named branches
+
+`sdk.branches` maps names to branch views. `sdk.branch(name)` retrieves one.
+Each has `name`, `n`, `offset`, `slice`, global `indices`, local normalized `u`
+(0..1), and its own persistent `state`. `sdk.canvas()` creates a blank frame.
+`branch.view(frame)` is a writable local view; `branch.paint(frame, pixels)`
+accepts one RGB color or exactly `(branch.n, 3)` pixels. All branches share the
+same `t`, `dt`, frame and audio clock, while their patterns, phases, palettes
+and state can differ. Wiring reversal is handled after rendering.
+
+```python
+def render(t, dt, n, sdk, params):
+    out = sdk.canvas()
+    left = sdk.branch("left")
+    right = sdk.branch("right")
+    left.paint(out, [sdk.hsv(x + t * .03) for x in left.u])
+    right.paint(out, [sdk.hsv(.08, 1, .5 + .5 * sdk.math.sin(t + x * 12))
+                      for x in right.u])
+    return out
+```
+
+That example needs a `left`/`right` layout. For a portable design, iterate
+`sdk.branches.values()` as `animations/branch_counterpoint.py` does. Existing
+animations returning a flat `(n, 3)` array remain valid.
 
 ### Audio (`sdk.audio`), live from a microphone
 Always safe to read. With no microphone, everything is 0/False and `active` is False, so
@@ -136,6 +178,40 @@ def render(t, dt, n, sdk, params):
 ```
 
 ## Workflow
+
+### Independent visual scores with composed music
+
+For a scored piece, author the visual work as its own `render` program: scenes,
+motifs, spatial motion, texture, development, and deliberate rests. Use the music's
+tempo, meter, phrasing, harmonic character, and larger structure as context.
+Note-to-pixel projections are useful diagnostics, not the default artistic model.
+
+The two scores share a transport clock, not a mandatory sequence of events.
+Visual cues may anticipate phrases, answer late, land on offbeats, use cross-rhythms,
+or deliberately drift against a musical phrase before resolving. Give each offset
+an expressive purpose; do not simply add random flashes or delay every note.
+
+Choose the rhythmic relationship to fit the music and the creative vision.
+Tight attack synchronization, clear beat gestures, syncopation, delayed responses,
+sustained cross-rhythm and loose independent motion are all expressive choices.
+There is no universal requirement to return to the beat within a bar or two.
+Sharing a clock and BPM is not sufficient to establish musical intent: review
+the combined audio/video against the relationship actually being composed, and
+distinguish deliberate offsets from unintended output latency.
+
+Optional plain-literal `MUSICAL_CONTEXT` and `LIGHT_SCORE` assignments document the
+tempo/meter and independent scene cues. These are authoring metadata: the animation
+interprets its own cues. `tools/music_rescore.py` renders this program against an
+existing bundle, preserves the audio/sample bytes, and stores the visual score's
+provenance. No audio synthesis is needed to change choreography.
+
+Example: `animations/christmas_reverie.py` pairs the existing cello quartet with
+candles, snowfall, traveling garlands, lanterns, and a returning star. The lanterns
+have three visual pulses against two dotted musical beats, while the closing star
+arrives a dotted beat after the final chord. There is no MIDI-note lookup.
+
+### Animation commands
+
 ```
 lights sim my_anim.py --image /tmp/my_anim.png   # local: validate + render with synthetic 120 BPM audio
 lights push my_anim.py --activate                # validate on the controller, save, hot-swap in

@@ -18,3 +18,4 @@ site/.wrangler/
 
 # Spike render outputs (large audio/video)
 spikes/*/out/
+music/out/

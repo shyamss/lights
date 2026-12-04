@@ -1,0 +1,4 @@
+interface:
+  display_name: "Compose Display"
+  short_description: "Compose music, lights, and meaningful room reactivity"
+  default_prompt: "Use $compose-display to compose a thematic display with independent musical and visual scores and purposeful sensory reactivity."

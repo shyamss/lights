@@ -36,6 +36,7 @@ def _profiles(n: int):
 class StripRenderer:
     def __init__(self, n: int):
         self.n = n
+        self.height = HEIGHT
         self.width, self.cx, self.gx, self.cy, self.gy, self.base = _profiles(n)
 
     def frame(self, rgb) -> np.ndarray:
@@ -51,11 +52,28 @@ class StripRenderer:
         return np.clip(img, 0, 255).astype(np.uint8)
 
 
-def write_video(path: str, frames, n: int, fps: int, poster: str | None = None, poster_index: int | None = None):
+class LayoutRenderer:
+    """One independently rendered row per named branch, in configuration order."""
+    def __init__(self,layout):
+        self.layout=layout
+        self.rows=[(branch,StripRenderer(branch.count)) for branch in layout.branches]
+        self.width=max(renderer.width for branch,renderer in self.rows)
+        self.height=HEIGHT*len(self.rows)
+
+    def frame(self,rgb):
+        pixels=np.frombuffer(rgb,np.uint8).reshape(self.layout.n,3) if isinstance(rgb,(bytes,bytearray)) else np.asarray(rgb).reshape(self.layout.n,3)
+        image=np.zeros((self.height,self.width,3),np.uint8)
+        for i,(branch,renderer) in enumerate(self.rows):
+            start=(self.width-renderer.width)//2
+            image[i*HEIGHT:(i+1)*HEIGHT,start:start+renderer.width]=renderer.frame(pixels[branch.slice])
+        return image
+
+
+def write_video(path: str, frames, n: int, fps: int, poster: str | None = None, poster_index: int | None = None, layout=None):
     """frames: iterable of per-frame rgb (n*3). Writes H.264 MP4 (no audio, loop-friendly, web-ready)."""
-    r = StripRenderer(n)
+    r = LayoutRenderer(layout) if layout is not None else StripRenderer(n)
     cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
-           "-s", f"{r.width}x{HEIGHT}", "-r", str(fps), "-i", "-",
+           "-s", f"{r.width}x{r.height}", "-r", str(fps), "-i", "-",
            "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p",
            "-movflags", "+faststart", "-an", path]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)

@@ -5,12 +5,14 @@ Two layers:
   2. dry_run(): executes the animation in a sandbox worker for a few simulated
      seconds with synthetic audio and checks output and timing.
 
-This is defence in depth, not a perfect jail: the worker process is also
-isolated (separate process, unprivileged user, memory limit, restricted builtins).
+This is defence in depth, not a security boundary for hostile Python. The worker
+has a memory limit and restricted builtins, but runs under the daemon's OS user
+without separate filesystem/network isolation.
 """
 from __future__ import annotations
 
 import ast
+import math
 from dataclasses import asdict, dataclass, field
 
 from . import NUM_LEDS
@@ -27,9 +29,18 @@ FORBIDDEN_ATTRS = {
     "load", "save", "savez", "savez_compressed", "fromfile", "tofile", "memmap",
     "lib", "ctypeslib", "genfromtxt", "loadtxt", "savetxt", "DataSource", "f2py",
     "testing", "distutils", "ctypes", "system", "popen",
+    "dump", "fromregex", "recfromcsv", "recfromtxt", "load_library",
 }
 FRAME_BUDGET_MS = 10.0     # average render time allowed on the Pi
 HARD_TIMEOUT_S = 0.25      # a single frame taking longer than this is a failure
+
+
+def permitted_import(module, names=()):
+    """Share import policy with the worker, including aliased from-imports."""
+    return module in ALLOWED_MODULES and all(
+        name != '*' and not name.startswith('_')
+        and name not in FORBIDDEN_NAMES and name not in FORBIDDEN_ATTRS
+        for name in (names or ()))
 
 
 @dataclass
@@ -78,11 +89,11 @@ def static_check(code: str) -> Report:
         line = getattr(node, "lineno", "?")
         if isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name.split(".")[0] not in ALLOWED_MODULES:
+                if not permitted_import(alias.name):
                     report.error(f"line {line}: import of {alias.name!r} not allowed "
                                  f"(allowed: {', '.join(sorted(ALLOWED_MODULES))})")
         elif isinstance(node, ast.ImportFrom):
-            if node.level or (node.module or "").split(".")[0] not in ALLOWED_MODULES:
+            if node.level or not permitted_import(node.module, [a.name for a in node.names]):
                 report.error(f"line {line}: import from {node.module!r} not allowed")
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
             report.error(f"line {line}: use of {node.id!r} not allowed")
@@ -117,19 +128,27 @@ def static_check(code: str) -> Report:
     for k, v in report.params.items():
         if not isinstance(k, str) or not isinstance(v, (int, float, bool, str)):
             report.error(f"PARAMS[{k!r}] must map a name to a number, bool or string")
+        elif isinstance(v, float) and not math.isfinite(v):
+            report.error(f"PARAMS[{k!r}] must be finite")
+    if 'name' in report.meta:
+        from .library import check_name
+        try:
+            check_name(report.meta['name'])
+        except ValueError as exc:
+            report.error(f"META['name']: {exc}")
     if not report.meta.get("name"):
         report.warnings.append("META['name'] missing; the file name will be used")
     return report
 
 
 def dry_run(code: str, report: Report, n: int = NUM_LEDS, seconds: float = 3.0, fps: int = 60,
-            frame_budget_ms: float = FRAME_BUDGET_MS) -> Report:
+            frame_budget_ms: float = FRAME_BUDGET_MS, branches=None) -> Report:
     """Run the animation in a sandbox with synthetic audio; fills timing + errors."""
     from .sandbox import AnimationError, Sandbox
     from .sdk import SyntheticAudio
 
     audio = SyntheticAudio(bpm=120)
-    box = Sandbox(n)
+    box = Sandbox(n,branches)
     try:
         box.load(code, report.meta.get("name", "candidate"))
         times = []

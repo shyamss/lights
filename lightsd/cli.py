@@ -100,7 +100,9 @@ def write_png(path: str, rows: list[bytes], width: int):
 # ---------------------------------------------------------------- commands
 def cmd_validate(args):
     from .validate import validate
-    rep = validate(Path(args.file).read_text()).to_dict()
+    from .layout import Layout
+    layout=Layout.from_file(args.layout) if args.layout else Layout()
+    rep = validate(Path(args.file).read_text(),n=layout.n,branches=layout.logical_spec()).to_dict()
     _print_report(rep)
     return 0 if rep["ok"] else 1
 
@@ -110,16 +112,18 @@ def cmd_sim(args):
     from .sandbox import AnimationError, Sandbox
     from .sdk import SyntheticAudio
     from .validate import static_check
+    from .layout import Layout
 
     code = Path(args.file).read_text()
     rep = static_check(code)
     if not rep.ok:
         _print_report(rep.to_dict())
         return 1
-    n, fps = NUM_LEDS, args.fps
+    layout=Layout.from_file(args.layout) if args.layout else Layout(NUM_LEDS)
+    n, fps = layout.n, args.fps
     params = {**rep.params, **_kv(args.param)}
     audio = SyntheticAudio(bpm=args.bpm)
-    box = Sandbox(n)
+    box = Sandbox(n,layout.logical_spec())
     rows, times = [], []
     live = args.live and sys.stdout.isatty()
     try:
@@ -152,10 +156,23 @@ def cmd_sim(args):
         print(f"timeline image: {args.image} (x = pixel, y = time, {len(rows)} rows)")
     if args.video:
         from .strip_video import write_video
-        write_video(args.video, rows, n, fps, poster=args.poster)
+        write_video(args.video, rows, n, fps, poster=args.poster,layout=layout)
         print(f"strip video: {args.video} ({Path(args.video).stat().st_size // 1024} KB)"
               + (f", poster {args.poster}" if args.poster else ""))
     return 0
+
+
+def cmd_layout(args):
+    from .layout import Layout
+    if not args.file:
+        if args.firmware_header:raise SystemExit('provide a layout file to generate firmware')
+        _print(_api('GET','/api/layout'))
+        return
+    layout=Layout.from_file(args.file)
+    _print(layout.to_dict())
+    if args.firmware_header:
+        Path(args.firmware_header).write_text(layout.firmware_header())
+        print(f'firmware header: {args.firmware_header}')
 
 
 def cmd_push(args):
@@ -233,13 +250,52 @@ def cmd_preview(args):
     print(f"{url}/?token={_token()}")
 
 
+def cmd_music(args):
+    action, target = args.action, args.target
+    if action == 'status':
+        _print(_api('GET', '/api/music'))
+    elif action == 'push':
+        if not target:
+            raise SystemExit('usage: lights music push BUNDLE.zip')
+        path = Path(target)
+        _print(_api('PUT', f'/api/music/bundles/{path.stem}', raw=path.read_bytes()))
+    elif action == 'play':
+        if not target:
+            raise SystemExit('usage: lights music play NAME [--volume 0.25] [--mic]')
+        current = _api('GET', '/api/audio').get('spec') or {}
+        options = {key: current[key] for key in ('volume', 'loop', 'play', 'mic', 'latency_ms', 'echo_delay_ms')
+                   if key in current}
+        for key in ('volume', 'mic', 'latency_ms', 'echo_delay_ms'):
+            value = getattr(args, key)
+            if value is not None:
+                options[key] = value
+        if args.once is not None:
+            options['loop'] = not args.once
+        if args.silent is not None:
+            options['play'] = not args.silent
+        _print(_api('POST', '/api/audio/source', dict(source='music', name=target, **options)))
+    elif action == 'stop':
+        _print(_api('POST', '/api/audio/source', {'source': 'none'}))
+    elif action in ('pause', 'resume'):
+        _print(_api('PATCH', '/api/music', {'paused': action == 'pause'}))
+    elif action in ('volume', 'trigger'):
+        try:
+            value = float(target) if target is not None else (0.5 if action == 'trigger' else None)
+        except ValueError:
+            raise SystemExit(f'{action} requires a number between 0 and 1') from None
+        if value is None or not 0 <= value <= 1:
+            raise SystemExit(f'{action} requires a number between 0 and 1')
+        _print(_api('PATCH', '/api/music', {action: value}))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="lights", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("validate"); p.add_argument("file"); p.set_defaults(fn=cmd_validate)
+    p = sub.add_parser("validate"); p.add_argument("file"); p.add_argument('--layout'); p.set_defaults(fn=cmd_validate)
     p = sub.add_parser("sim")
     p.add_argument("file"); p.add_argument("--seconds", type=float, default=4.0); p.add_argument("--fps", type=int, default=30)
+    p.add_argument('--layout',help='named branch layout JSON')
     p.add_argument("--bpm", type=float, default=120.0); p.add_argument("--image"); p.add_argument("--zoom", type=int, default=4)
     p.add_argument("--video", help="write a looping MP4 of the lit string (needs ffmpeg)")
     p.add_argument("--poster", help="with --video: also write a still PNG of one frame")
@@ -257,12 +313,32 @@ def main(argv=None):
     p = sub.add_parser("delete"); p.add_argument("name"); p.set_defaults(fn=cmd_delete)
     p = sub.add_parser("fallback"); p.add_argument("mode", choices=["off", "rainbow", "warm_breathe"]); p.set_defaults(fn=cmd_fallback)
     p = sub.add_parser("preview"); p.set_defaults(fn=cmd_preview)
+    p = sub.add_parser('layout',help='inspect layout or generate an ESP32 branch header')
+    p.add_argument('file',nargs='?'); p.add_argument('--firmware-header'); p.set_defaults(fn=cmd_layout)
     p = sub.add_parser("audio", help="audio source: status | play FILE | mic | synthetic | none | rm FILE")
     p.add_argument("action", nargs="?", choices=["status", "play", "mic", "synthetic", "none", "rm"])
     p.add_argument("target", nargs="?")
     p.add_argument("--once", action="store_true", help="play the file once instead of looping")
     p.add_argument("--silent", action="store_true", help="drive the lights without playing sound on the Pi")
     p.set_defaults(fn=cmd_audio)
+
+    p = sub.add_parser('music', help='scored music: push, play, status, pause, resume, volume, trigger, stop')
+    p.add_argument('action', nargs='?', default='status',
+                   choices=['push', 'play', 'status', 'pause', 'resume', 'volume', 'trigger', 'stop'])
+    p.add_argument('target', nargs='?')
+    p.add_argument('--volume', type=float, help='override the saved master volume (0–1)')
+    looping = p.add_mutually_exclusive_group()
+    looping.add_argument('--once', dest='once', action='store_true')
+    looping.add_argument('--loop', dest='once', action='store_false')
+    output = p.add_mutually_exclusive_group()
+    output.add_argument('--silent', dest='silent', action='store_true', help='advance without audio output')
+    output.add_argument('--audible', dest='silent', action='store_false', help='enable audio output')
+    p.add_argument('--mic', action=argparse.BooleanOptionalAction, default=None,
+                   help='override saved microphone reactivity')
+    p.add_argument('--latency-ms', type=float, help='override extra light delay for speaker latency')
+    p.add_argument('--echo-delay-ms', type=float, help='override speaker-to-microphone acoustic delay')
+    p.set_defaults(once=None, silent=None)
+    p.set_defaults(fn=cmd_music)
 
     args = ap.parse_args(argv)
     return args.fn(args) or 0
