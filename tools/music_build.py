@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from lightsd.music.bundle import load_bundle
 from lightsd.music.transport import Transport
-from lightsd.strip_video import StripRenderer, LayoutRenderer
+from lightsd.strip_video import LayoutRenderer
 from lightsd.layout import Layout
 
 RATE, FPS, N, BPM = 48000, 60, 100, 72

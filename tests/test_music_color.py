@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from lightsd.music.bundle import load_bundle
-from lightsd.music.color import hue_offsets, validate_policy, vary_colors
+from lightsd.music.color import hue_offsets, vary_colors
 from lightsd.music.transport import Transport
 from .test_music import make_bundle
 

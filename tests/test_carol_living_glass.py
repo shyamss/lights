@@ -28,7 +28,6 @@ def test_exact_melodic_evidence_and_preserved_musical_clock():
     assert [(c['start'],c['end']) for c in v.LIGHT_SCORE]==[(c['start'],c['end']) for c in old.LIGHT_SCORE]
 
 def test_varied_fluid_spatial_behavior_and_color_development():
-    x=np.linspace(0,1,100)
     for b in (42,83,137,183,240):
         a=frame(b).astype(float)
         c=frame(b+.75).astype(float)

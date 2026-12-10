@@ -626,3 +626,30 @@ The main-page 24-second excerpt begins at eight seconds and includes all three
 violin entrances. Preserve saved volume, output, looping and microphone options
 when selecting the bundle. A violin response bank is prepared; live microphone
 reactivity is not enabled by this composition.
+
+### Raga Studies and Stillwater Lullaby
+
+Seamless loops with slow, dark-grounded light scores. `tools/loop_bundle.py` packages
+them; rebuilding from the same inputs reproduces the same audio and lights.
+
+| Design | Length | Sound |
+|---|---|---|
+| `bhairavi_lamplight`, `mohanam_morning_light` | 72 s, 60 s | original melodies over a drone |
+| `brass_and_indigo` | 96 s | original Naattai and Malkauns movements, modeled plucked strings |
+| `stillwater_lullaby` | 64 s | original lullaby in D |
+| `naattai_opening`, `malkauns_night_water` | 42 s, 64 s | excerpts of Saraga recordings |
+
+The original pieces are computed in numpy and need no soundfont. The Saraga excerpts
+are CC BY-NC 4.0: noncommercial use only, with the performers credited. The recordings
+are not kept in this repository; pass a local copy, and the builder writes the credits
+into the bundle and its preview.
+
+```sh
+.venv/bin/python tools/bhairavi_lamplight.py     # or mohanam_morning_light, brass_and_indigo, stillwater_lullaby
+.venv/bin/python tools/raga_recording_loops.py naattai /path/to/ninne-bhajana.mp3
+.venv/bin/python tools/raga_recording_loops.py malkauns /path/to/raag-malkauns.mp3
+```
+
+### Trepak
+
+See [Trepak — Fireworks](TREPAK_COMPOSITION.md) for the arrangement, light score and build command.
