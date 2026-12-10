@@ -19,3 +19,10 @@ see [Branch layouts](docs/BRANCH_LAYOUTS.md) for configuration and firmware prof
   workflow; invoke as `$compose-display`. `lights-requests` covers queue and gallery operations.
 - `deploy/` — Pi install script and systemd units (incl. the AC200 onboard-mic workaround).
 - `tests/` — `pytest tests/`; site tests: `cd site && npm test`.
+
+## License
+
+[MIT](LICENSE), except the third-party sheet music in `music/scores/`, which keeps its own terms:
+see the attribution files there. Most of it is public domain or CC0; the Pachelbel engraving is
+CC BY 4.0. Displays built from Saraga recordings (`tools/raga_recording_loops.py`) are limited to
+noncommercial use by the recordings' CC BY-NC 4.0 license; the recordings are not included here.
